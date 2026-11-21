@@ -24,8 +24,11 @@ header = '''/* =================================================================
 maps = json.load(open(f'{D}/db/maps.json')) if os.path.exists(f'{D}/db/maps.json') else {}
 fnew = json.load(open(f'{D}/db/forever_new.json')) if os.path.exists(f'{D}/db/forever_new.json') else {'FOREVER': [], 'MAPS': {}}
 maps.update(fnew['MAPS'])
+mats = json.load(open(f'{D}/db/materials.json')) if os.path.exists(f'{D}/db/materials.json') else {'MATERIALS': [], 'MAPS': {}}
+for k, v in mats['MAPS'].items():
+    maps.setdefault(k, v)   # vorhandene Karten (mit Dungeon-Eingängen) behalten
 mapjs = '/* Zonenkarten (tools/build_maps.py): Dichteraster 75x50 aus Spawn-Positionen, Flugpunkte f, Dungeon-Eingänge d */\nconst MAPS = {\n' + ',\n'.join(json.dumps(k) + ':' + json.dumps(v, ensure_ascii=False, separators=(',', ':')) for k, v in maps.items()) + '\n};\n\n'
-block = header + mapjs + 'const DUNGEONS = ' + js(data['DUNGEONS']) + ';\n\nconst MONSTERS = ' + js(data['MONSTERS']) + ';\n\n/* Neu in World of Warcraft: Forever (tools/build_forever_new.py) */\nconst FOREVER = ' + js(fnew['FOREVER']) + ';\nconst FOREVER_ADD = ' + json.dumps(fnew.get('FOREVER_ADD', {}), ensure_ascii=False, separators=(',', ':')) + ';\n\n' + app
+block = header + mapjs + 'const DUNGEONS = ' + js(data['DUNGEONS']) + ';\n\nconst MONSTERS = ' + js(data['MONSTERS']) + ';\n\n/* Neu in World of Warcraft: Forever (tools/build_forever_new.py) */\nconst FOREVER = ' + js(fnew['FOREVER']) + ';\nconst FOREVER_ADD = ' + json.dumps(fnew.get('FOREVER_ADD', {}), ensure_ascii=False, separators=(',', ':')) + ';\n\n/* Materialien und ihre Fundorte (tools/build_materials.py) */\nconst MATERIALS = ' + js(mats['MATERIALS']) + ';\n\n' + app
 a = h.index('<script>') + len('<script>\n')
 b = h.rindex('</script>')
 h = h[:a] + block + h[b:]

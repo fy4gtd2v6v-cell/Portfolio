@@ -24,6 +24,7 @@ python3 enrich.py $W                 # -> db/enriched.json + db/report.md
 python3 build_maps.py $W             # -> db/maps.json (eigene Zonenkarten)
 python3 build_forever_delta.py questiedb-src db/forever_delta.json  # Forever-Ergänzungsdaten
 python3 build_forever_new.py $W      # -> db/forever_new.json (neue Gebiete und Dungeons)
+python3 build_materials.py $W        # -> db/materials.json (Materialien, Fundorte, Dropchancen)
 python3 inject.py $W                 # -> index.html
 ```
 

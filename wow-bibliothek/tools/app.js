@@ -5,7 +5,7 @@ const SIDE = {A:["Allianz","a"],H:["Horde","h"],B:["Beide","n"],N:["Neutral","n"
 const SLOT_ICON = s => /schwert/i.test(s)?"⚔":/axt/i.test(s)?"🪓":/dolch/i.test(s)?"🗡":/streitkolben|hammer/i.test(s)?"🔨":/zauberstab|stab|stangen/i.test(s)?"🪄":/bogen|armbrust|schuss|wurf/i.test(s)?"🏹":/schild/i.test(s)?"🛡":/finger/i.test(s)?"💍":/hals/i.test(s)?"📿":/rücken/i.test(s)?"🧣":/tasche/i.test(s)?"👜":/schmuck/i.test(s)?"✦":/reittier/i.test(s)?"🐎":/quest|schlüssel|startet/i.test(s)?"!":/kopf/i.test(s)?"⛑":/hände/i.test(s)?"🧤":/füße/i.test(s)?"🥾":/stoff$|material|handwerk/i.test(s)?"🧵":"⛨";
 const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-let state = {faction:"horde", tab:"dungeons", sel:null, inner:"bosses", search:"", showAll:false, lootQ:"all", onlyFo:false};
+let state = {faction:"horde", tab:"dungeons", sel:null, inner:"bosses", search:"", showAll:false, lootQ:"all", onlyFo:false, matCat:"all"};
 try{ const s = JSON.parse(localStorage.getItem("azeroth-bib")||"{}"); if(s.faction) state.faction=s.faction; if(s.showAll) state.showAll=true; }catch(e){}
 const save = () => { try{ localStorage.setItem("azeroth-bib", JSON.stringify({faction:state.faction, showAll:state.showAll})); }catch(e){} };
 
@@ -37,6 +37,9 @@ DUNGEONS.forEach(d=>{
   d.quests.forEach(q=>(q.rewards||[]).forEach(i=>{ i._k = reg(i, "Belohnung: "+(q.de||q.name), d.de, {did:d.id, qn:q.name, reward:true}); }));
 });
 MONSTERS.forEach((m,mi)=>m.drops.forEach(i=>{ i._k = reg(i, m.de||m.name, m.zoneDe||m.zone, {mid:mi}); }));
+/* Materialien (tools/build_materials.py): nur für Tooltips registrieren, eigene Liste im Reiter „Material“ */
+const MATS = typeof MATERIALS!=="undefined" ? MATERIALS : [];
+MATS.forEach(m=>{ ITEMS["mat|"+m.id] = {...m, src: (m.total?`${m.total} Monster`:"")+(m.via?(m.total?", ":"")+"über "+m.via.map(v=>v.de).join(", "):"")}; });
 
 const match = (...parts) => !state.search || parts.join(" ").toLowerCase().includes(state.search);
 
@@ -46,13 +49,15 @@ function itemHTML(i){
     <div style="min-width:0"><div class="nm q-${i.q}">${esc(i.de||i.n)}${i.fo?` <span class="fo-star" title="Nur in Forever">✦</span>`:""}</div>
     <div class="ty">${i.de && i.de!==i.n?`<i>${esc(i.n)}</i> · `:""}${esc(i.s)}${i.c?` · ${String(i.c).replace(".",",")} %`:""}${i.v===0?` · <span title="Quelle in den Datenbanken nicht belegt">⚠</span>`:""}</div></div></div>`;
 }
-function miniMap(xy, label, zid){
+function miniMap(xy, label, zid, pts){
   if(!xy) return "";
   const [x,y]=xy;
   if(zid && typeof MAPS!=="undefined" && MAPS[zid]){
-    return `<button type="button" class="minimap" data-map="${zid}" data-x="${x}" data-y="${y}" title="Karte vergrößern">
-      <canvas width="300" height="200" aria-label="Karte ${esc(label)}, Position ${x}, ${y}"></canvas>
-      <span>${esc(label)} · ${x}, ${y} <b aria-hidden="true">⤢</b></span></button>`;
+    const extra = (pts||[]).filter(p=>p[0]!=null && !(p[0]===x && p[1]===y));
+    const cap = extra.length ? `${extra.length+1} Fundstellen` : `${x}, ${y}`;
+    return `<button type="button" class="minimap" data-map="${zid}" data-x="${x}" data-y="${y}" ${extra.length?`data-pts="${extra.map(p=>p[0]+","+p[1]).join(";")}"`:""} title="Karte vergrößern">
+      <canvas width="300" height="200" aria-label="Karte ${esc(label)}, ${cap}"></canvas>
+      <span>${esc(label)} · ${cap} <b aria-hidden="true">⤢</b></span></button>`;
   }
   const X=x*1.5, Y=y;
   let grid=""; for(let i=1;i<10;i++) grid+=`<line x1="${i*15}" y1="0" x2="${i*15}" y2="100"/><line x1="0" y1="${i*10}" x2="150" y2="${i*10}"/>`;
@@ -86,7 +91,7 @@ function mapLayers(zid){
   land.getContext("2d").putImageData(L,0,0); dens.getContext("2d").putImageData(Dd,0,0);
   return mapCache[zid] = {land, dens};
 }
-function paintMap(cv, zid, px, py, big){
+function paintMap(cv, zid, px, py, big, pts){
   const m = MAPS[zid], c = cv.getContext("2d"), W = cv.width, H = cv.height, k = W/100, kh = H/100;
   const bg = c.createLinearGradient(0,0,W,H); bg.addColorStop(0,"#c9ab72"); bg.addColorStop(1,"#b8975c");
   c.fillStyle = bg; c.fillRect(0,0,W,H);
@@ -110,8 +115,15 @@ function paintMap(cv, zid, px, py, big){
     if(big){ c.fillStyle="#2b1a0b"; c.font=`bold 13px Georgia, serif`; c.fillText(d[2], x, y-fs-2); c.font=`${fs}px Georgia, serif`; }
   });
   const x=px*k, y=py*kh, r = big ? 11 : 8;
-  c.strokeStyle="rgba(200,30,10,.45)"; c.setLineDash([4,4]); c.lineWidth=1.5;
-  c.beginPath(); c.moveTo(x,0); c.lineTo(x,H); c.moveTo(0,y); c.lineTo(W,y); c.stroke(); c.setLineDash([]);
+  (pts||[]).forEach(([qx,qy])=>{       // weitere Fundstellen als kleine Nadeln
+    const X=qx*k, Y=qy*kh, rr=r*.7;
+    c.fillStyle="#d8641a"; c.strokeStyle="#3f1503"; c.lineWidth=1.2;
+    c.beginPath(); c.moveTo(X,Y); c.bezierCurveTo(X-rr*1.1,Y-rr*1.4,X-rr,Y-rr*2.6,X,Y-rr*2.6); c.bezierCurveTo(X+rr,Y-rr*2.6,X+rr*1.1,Y-rr*1.4,X,Y); c.fill(); c.stroke();
+  });
+  if(!(pts||[]).length){
+    c.strokeStyle="rgba(200,30,10,.45)"; c.setLineDash([4,4]); c.lineWidth=1.5;
+    c.beginPath(); c.moveTo(x,0); c.lineTo(x,H); c.moveTo(0,y); c.lineTo(W,y); c.stroke(); c.setLineDash([]);
+  }
   c.fillStyle="rgba(200,30,10,.25)"; c.beginPath(); c.arc(x,y,r*1.6,0,7); c.fill();
   c.fillStyle="#c8231b"; c.strokeStyle="#3f1503"; c.lineWidth=1.5;
   c.beginPath(); c.moveTo(x,y); c.bezierCurveTo(x-r*1.1,y-r*1.4,x-r,y-r*2.6,x,y-r*2.6); c.bezierCurveTo(x+r,y-r*2.6,x+r*1.1,y-r*1.4,x,y); c.fill(); c.stroke();
@@ -120,14 +132,15 @@ function paintMap(cv, zid, px, py, big){
 }
 function paintAllMaps(root=document){
   if(typeof MAPS==="undefined") return;
-  root.querySelectorAll("[data-map] canvas").forEach(cv=>{ const b=cv.parentElement; paintMap(cv, b.dataset.map, +b.dataset.x, +b.dataset.y, false); });
+  root.querySelectorAll("[data-map] canvas").forEach(cv=>{ const b=cv.parentElement; paintMap(cv, b.dataset.map, +b.dataset.x, +b.dataset.y, false, mapPts(b)); });
 }
+const mapPts = b => (b.dataset.pts||"").split(";").filter(Boolean).map(s=>s.split(",").map(Number));
 function openMap(btn){
-  const zid=btn.dataset.map, m=MAPS[zid], x=+btn.dataset.x, y=+btn.dataset.y;
+  const zid=btn.dataset.map, m=MAPS[zid], x=+btn.dataset.x, y=+btn.dataset.y, pts=mapPts(btn);
   const dlg=$("#mapDlg");
   dlg.querySelector("h3").textContent = m.de + (m.en!==m.de ? ` (${m.en})` : "");
-  dlg.querySelector(".mapinfo").textContent = `Markierung bei ${x}, ${y}`;
-  const cv=dlg.querySelector("canvas"); paintMap(cv, zid, x, y, true);
+  dlg.querySelector(".mapinfo").textContent = pts.length ? `${pts.length+1} Fundstellen – rot: bester Fundort, orange: weitere` : `Markierung bei ${x}, ${y}`;
+  const cv=dlg.querySelector("canvas"); paintMap(cv, zid, x, y, true, pts);
   dlg.hidden=false; dlg.querySelector(".mapclose").focus();
 }
 function closeMap(){ $("#mapDlg").hidden=true; }
@@ -147,6 +160,11 @@ function renderFilters(){
     </select><label><input type="checkbox" id="onlyFo" ${state.onlyFo?"checked":""}> ✦ Nur Forever-Neuheiten</label></div>`;
     $("#lootQ").onchange = e => { state.lootQ = e.target.value; renderList(); };
     $("#onlyFo").onchange = e => { state.onlyFo = e.target.checked; renderList(); };
+  } else if(state.tab==="mats"){
+    const cats = [...new Set(MATS.map(m=>m.cat))];
+    f.innerHTML = `<div class="filter-row"><select id="matCat" aria-label="Kategorie"><option value="all">Alle Kategorien</option>
+      ${cats.map(c=>`<option ${state.matCat===c?"selected":""}>${esc(c)}</option>`).join("")}</select></div>`;
+    $("#matCat").onchange = e => { state.matCat = e.target.value; renderList(); };
   } else if(state.tab==="dungeons"){
     f.innerHTML = `<div class="filter-row"><label><input type="checkbox" id="onlyFo" ${state.onlyFo?"checked":""}> ✦ Nur mit Forever-Neuheiten</label></div>`;
     $("#onlyFo").onchange = e => { state.onlyFo = e.target.checked; renderList(); };
@@ -202,6 +220,18 @@ function renderList(){
       <div class="t"><b class="q-${i.q}">${i.fo?`<span class="fo-star">✦</span> `:""}${esc(i.de||i.n)}</b><span>${esc(i.src)} · ${esc(i.where)}</span></div></button>`; });
     if(its.length>shown.length) h += `<p class="hidden-note" style="color:#b59d77">${its.length-shown.length} weitere – Suche oder Filter eingrenzen.</p>`;
     if(!its.length) h = `<p class="hidden-note" style="color:#b59d77">Keine Gegenstände gefunden.</p>`;
+  }
+  if(state.tab==="mats"){
+    const ms = MATS.filter(m=>(state.matCat==="all"||m.cat===state.matCat) && match(m.n, m.de, m.cat,
+      ...m.zones.map(z=>z.z+" "+z.npcs.map(n=>n[0]+" "+n[1]).join(" ")), ...(m.via||[]).map(v=>v.n+" "+v.de)));
+    let cat = "";
+    ms.forEach(m=>{
+      if(m.cat!==cat){ cat=m.cat; h += `<div class="list-head">${esc(cat)}</div>`; }
+      h += `<button class="entry ${state.sel==="mat:"+m.id?"on":""}" data-mat="${m.id}" data-ik="mat|${m.id}">
+        <div class="ico q-${m.q} icimg" style="border-color:currentColor">${itemIcon(m)}</div>
+        <div class="t"><b class="q-${m.q}">${esc(m.de)}</b><span>${m.total?`${m.total} Monster`:""}${m.total&&m.via?" · ":""}${m.via?"über "+esc(m.via[0].de):""}</span></div></button>`;
+    });
+    if(!ms.length) h = `<p class="hidden-note" style="color:#b59d77">Kein Material gefunden.</p>`;
   }
   L.innerHTML = h;
 }
@@ -317,9 +347,37 @@ function renderMonster(m){
     <h3 class="sec-title">Beute</h3>${m.drops.length?`<div class="loot">${m.drops.map(itemHTML).join("")}</div>`:`<p class="hidden-note">Keine Drops belegt.</p>`}`;
 }
 
+/* ===================== Materialien ===================== */
+function zoneCard(z){
+  const pts = z.npcs.filter(n=>n[4]!=null).map(n=>[n[4],n[5]]);
+  const first = pts[0];
+  const rows = z.npcs.map(n=>`<tr><td>${esc(n[0])}${n[6]?` <span class="fo-star" title="Nur in Forever">✦</span>`:""}${n[1]!==n[0]?`<span class="en">${esc(n[1])}</span>`:""}</td>
+    <td>${esc(n[2]||"?")}</td><td>${n[3]!=null?String(n[3]).replace(".",",")+" %":"–"}</td><td>${n[4]!=null?`<span class="coord">${n[4]}, ${n[5]}</span>`:"Instanz"}</td></tr>`).join("");
+  return `<div class="quest zcard"><h3>${esc(z.z)} <span class="chip">Stufe ${esc(z.lv)}</span>${z.c?` <span class="chip">bis ${String(z.c).replace(".",",")} %</span>`:""}</h3>
+    <div class="mapwrap"><div style="overflow-x:auto"><table class="mtab"><thead><tr><th>Monster</th><th>Stufe</th><th>Chance</th><th>Ort</th></tr></thead><tbody>${rows}</tbody></table>
+    ${z.n>z.npcs.length?`<p class="hidden-note">… und ${z.n-z.npcs.length} weitere Monster in diesem Gebiet.</p>`:""}</div>
+    ${first?miniMap(first, z.z, z.zid, pts):""}</div></div>`;
+}
+function renderMaterial(m){
+  $("#detailTitle").textContent = m.de;
+  const hasChance = m.zones.some(z=>z.c);
+  const via = (m.via||[]).map(v=>`<h3 class="sec-title">Enthalten in: ${esc(v.de)}</h3>
+    <p class="muted">${esc(v.de)}${v.n!==v.de?` (${esc(v.n)})`:""} wird von ${v.total} Monstern fallen gelassen; öffnen ergibt ${esc(m.de)}.</p>
+    ${v.zones.map(zoneCard).join("")}`).join("");
+  const direct = m.zones.length ? `<h3 class="sec-title">${m.via&&!hasChance?"Auch direkt von Monstern":"Fundorte"}</h3>
+    ${hasChance?"":`<p class="hidden-note">Für dieses Material gibt es keine Dropchancen in der Datenbank. Die Reihenfolge richtet sich nach der Anzahl der Monster; einzelne Einträge können sehr seltene Drops sein.</p>`}
+    ${m.zones.map(zoneCard).join("")}` : "";
+  $("#detail").innerHTML = `<div class="d-head"><div class="matico q-${m.q}" data-ik="mat|${m.id}">${itemIcon(m,"large")}</div>
+    <div style="flex:1;min-width:200px"><h2>${esc(m.de)}</h2><div class="sub">${esc(m.n)} · ${esc(m.cat)}</div>
+    <div class="chips"><span class="chip">${m.total} Monster</span>${m.obj?`<span class="chip">${m.obj} Fundobjekte (z. B. Erzadern, Kräuter, Truhen)</span>`:""}${m.lvl?`<span class="chip">Gegenstandsstufe ${m.lvl}</span>`:""}</div></div></div>
+    ${m.via && !hasChance ? via + direct : direct + via}`;
+  paintAllMaps($("#detail"));
+}
+
 function renderDetail(){
   if(!state.sel) return renderWelcome();
   if(state.sel.startsWith("mon:")) return renderMonster(MONSTERS[+state.sel.slice(4)]);
+  if(state.sel.startsWith("mat:")){ const m = MATS.find(x=>x.id===+state.sel.slice(4)); if(m) return renderMaterial(m); }
   const d = DUNGEONS.find(x=>x.id===state.sel); if(d) renderDungeon(d); else renderWelcome();
 }
 
@@ -350,9 +408,10 @@ document.addEventListener("click", e=>{
   const card = e.target.closest(".item");
   if(card){ showTip(card); return; }
   hideTip();
-  const en = e.target.closest("[data-d],[data-m]");
+  const en = e.target.closest("[data-d],[data-m],[data-mat]");
   if(!en) return;
-  if(en.dataset.m!==undefined){ state.sel = "mon:"+en.dataset.m; }
+  if(en.dataset.mat!==undefined){ state.sel = "mat:"+en.dataset.mat; }
+  else if(en.dataset.m!==undefined){ state.sel = "mon:"+en.dataset.m; }
   else {
     state.sel = en.dataset.d;
     state.inner = en.dataset.inner || "bosses";
