@@ -1,9 +1,6 @@
-// Liest DUNGEONS und MONSTERS aus index.html und schreibt sie als JSON (Eingabe für enrich.py).
+// Liest DUNGEONS und MONSTERS aus data/bibliothek.json (lesbare Fassung, von tools/inject.py geschrieben)
+// und schreibt sie als JSON (Eingabe für enrich.py). Von Hand bearbeitete Taktiken usw. stehen dort.
 const fs = require("fs"), path = require("path");
-const h = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
-const a = h.indexOf("const DUNGEONS = ");
-const b = [h.indexOf("const FOREVER = "), h.indexOf("/* ===================== Bilder"), h.indexOf("/* ===================== Hilfsfunktionen")].filter(i => i > a)[0];
-const m = { exports: {} };
-new Function("module", h.slice(a, b) + "\nmodule.exports={DUNGEONS,MONSTERS};")(m);
-fs.writeFileSync(process.argv[2], JSON.stringify(m.exports, null, 1));
-console.log(m.exports.DUNGEONS.length, "Instanzen,", m.exports.MONSTERS.length, "Monster");
+const d = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "data", "bibliothek.json"), "utf8"));
+fs.writeFileSync(process.argv[2], JSON.stringify({DUNGEONS: d.DUNGEONS, MONSTERS: d.MONSTERS}, null, 1));
+console.log(d.DUNGEONS.length, "Instanzen,", d.MONSTERS.length, "Monster");

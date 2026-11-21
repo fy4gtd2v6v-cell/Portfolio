@@ -30,8 +30,38 @@ for k, v in mats['MAPS'].items():
 gath = json.load(open(f'{D}/db/gathering.json')) if os.path.exists(f'{D}/db/gathering.json') else {'MAPS': {}}
 for k, v in gath.pop('MAPS', {}).items():
     maps.setdefault(k, v)
-mapjs = '/* Zonenkarten (tools/build_maps.py): Dichteraster 75x50 aus Spawn-Positionen, Flugpunkte f, Dungeon-Eingänge d */\nconst MAPS = {\n' + ',\n'.join(json.dumps(k) + ':' + json.dumps(v, ensure_ascii=False, separators=(',', ':')) for k, v in maps.items()) + '\n};\n\n'
-block = header + mapjs + 'const DUNGEONS = ' + js(data['DUNGEONS']) + ';\n\nconst MONSTERS = ' + js(data['MONSTERS']) + ';\n\n/* Neu in World of Warcraft: Forever (tools/build_forever_new.py) */\nconst FOREVER = ' + js(fnew['FOREVER']) + ';\nconst FOREVER_ADD = ' + json.dumps(fnew.get('FOREVER_ADD', {}), ensure_ascii=False, separators=(',', ':')) + ';\n\n/* Materialien und ihre Fundorte (tools/build_materials.py) */\nconst MATERIALS = ' + js(mats['MATERIALS']) + ';\n\n/* Sammeln und Angeln (tools/build_gathering.py) */\nconst GATHER = ' + json.dumps(gath, ensure_ascii=False, separators=(',', ':')) + ';\n\n' + app
+import gzip, base64
+bundle = {'MAPS': maps, 'DUNGEONS': data['DUNGEONS'], 'MONSTERS': data['MONSTERS'], 'FOREVER': fnew['FOREVER'],
+          'FOREVER_ADD': fnew.get('FOREVER_ADD', {}), 'MATERIALS': mats['MATERIALS'], 'GATHER': gath}
+# Lesbare, bearbeitbare Fassung der geprüften Daten (Quelle für tools/extract.cjs)
+data_dir = os.path.join(here, '..', 'data'); os.makedirs(data_dir, exist_ok=True)
+with open(os.path.join(data_dir, 'bibliothek.json'), 'w', encoding='utf-8') as f:
+    f.write('{"DUNGEONS": ' + js(data['DUNGEONS']) + ',\n"MONSTERS": ' + js(data['MONSTERS']) + '}\n')
+# Im Browser: alle Daten gzip-komprimiert und Base64-kodiert; Entpacken mit DecompressionStream
+raw = json.dumps(bundle, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+b64 = base64.b64encode(gzip.compress(raw, 9, mtime=0)).decode('ascii')
+loader = '''/* Daten: gzip + Base64 (tools/inject.py). Lesbare Fassung: data/bibliothek.json und tools/*.py */
+const DATA_GZ = "''' + b64 + '''";
+let MAPS, DUNGEONS, MONSTERS, FOREVER, FOREVER_ADD, MATERIALS, GATHER;
+async function unpackData(b64){
+  const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return JSON.parse(await new Response(stream).text());
+}
+function showLoadError(msg){
+  const d = document.getElementById("detail");
+  if(d) d.innerHTML = `<div class="welcome"><h2>Die Bibliothek konnte nicht geladen werden</h2><p class="muted">${msg}</p>
+    <p class="muted">Bitte die Datei in einem aktuellen Browser öffnen (Chrome, Edge, Firefox oder Safari ab Version 16.4).</p></div>`;
+}
+(typeof DecompressionStream === "function" ? unpackData(DATA_GZ) : Promise.reject(new Error("Dieser Browser kann komprimierte Daten nicht entpacken.")))
+  .then(d => { ({MAPS, DUNGEONS, MONSTERS, FOREVER, FOREVER_ADD, MATERIALS, GATHER} = d); startApp(); })
+  .catch(e => { console.error(e); showLoadError(String(e && e.message || e)); });
+
+function startApp(){
+''' + app + '''
+}
+'''
+block = header + loader
 a = h.index('<script>') + len('<script>\n')
 b = h.rindex('</script>')
 h = h[:a] + block + h[b:]

@@ -32,6 +32,10 @@ python3 build_gathering.py $W        # -> db/gathering.json (Erzadern, Kräuter,
 python3 inject.py $W                 # -> index.html
 ```
 
+`index.html` enthält alle Daten gzip-komprimiert (Base64) und entpackt sie beim Öffnen mit `DecompressionStream`
+(Chrome/Edge, Firefox ab 113, Safari ab 16.4). Die lesbare Fassung der Dungeons und Monster steht in
+`data/bibliothek.json`; dort Taktiken, Abläufe und Quest-Schritte bearbeiten und danach `inject.py` ausführen.
+
 Von Hand gepflegt werden nur Beschreibungen, Taktiken, Abläufe und Quest-Schritte. Beim nächsten Lauf
 bleiben diese erhalten; Namen, Stufen, Questgeber, Koordinaten, Beute und Belohnungen werden neu berechnet.
 `manual_fixes.py` enthält die einmaligen Korrekturen aus dem ersten Abgleich (Nov. 2026).
