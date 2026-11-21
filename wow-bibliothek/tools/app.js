@@ -5,7 +5,7 @@ const SIDE = {A:["Allianz","a"],H:["Horde","h"],B:["Beide","n"],N:["Neutral","n"
 const SLOT_ICON = s => /schwert/i.test(s)?"⚔":/axt/i.test(s)?"🪓":/dolch/i.test(s)?"🗡":/streitkolben|hammer/i.test(s)?"🔨":/zauberstab|stab|stangen/i.test(s)?"🪄":/bogen|armbrust|schuss|wurf/i.test(s)?"🏹":/schild/i.test(s)?"🛡":/finger/i.test(s)?"💍":/hals/i.test(s)?"📿":/rücken/i.test(s)?"🧣":/tasche/i.test(s)?"👜":/schmuck/i.test(s)?"✦":/reittier/i.test(s)?"🐎":/quest|schlüssel|startet/i.test(s)?"!":/kopf/i.test(s)?"⛑":/hände/i.test(s)?"🧤":/füße/i.test(s)?"🥾":/stoff$|material|handwerk/i.test(s)?"🧵":"⛨";
 const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-let state = {faction:"horde", tab:"dungeons", sel:null, inner:"bosses", search:"", showAll:false, lootQ:"all", onlyFo:false, matCat:"all"};
+let state = {faction:"horde", tab:"dungeons", sel:null, inner:"bosses", search:"", showAll:false, lootQ:"all", onlyFo:false, matCat:"all", matMode:"drops"};
 try{ const s = JSON.parse(localStorage.getItem("azeroth-bib")||"{}"); if(s.faction) state.faction=s.faction; if(s.showAll) state.showAll=true; }catch(e){}
 const save = () => { try{ localStorage.setItem("azeroth-bib", JSON.stringify({faction:state.faction, showAll:state.showAll})); }catch(e){} };
 
@@ -115,8 +115,10 @@ function paintMap(cv, zid, px, py, big, pts){
     if(big){ c.fillStyle="#2b1a0b"; c.font=`bold 13px Georgia, serif`; c.fillText(d[2], x, y-fs-2); c.font=`${fs}px Georgia, serif`; }
   });
   const x=px*k, y=py*kh, r = big ? 11 : 8;
-  (pts||[]).forEach(([qx,qy])=>{       // weitere Fundstellen als kleine Nadeln
+  const many = (pts||[]).length > 25;
+  (pts||[]).forEach(([qx,qy])=>{       // weitere Fundstellen: kleine Nadeln, bei vielen Stellen Punkte
     const X=qx*k, Y=qy*kh, rr=r*.7;
+    if(many){ c.fillStyle="#d8641a"; c.strokeStyle="#3f1503"; c.lineWidth=1; c.beginPath(); c.arc(X,Y,big?3.2:2.2,0,7); c.fill(); c.stroke(); return; }
     c.fillStyle="#d8641a"; c.strokeStyle="#3f1503"; c.lineWidth=1.2;
     c.beginPath(); c.moveTo(X,Y); c.bezierCurveTo(X-rr*1.1,Y-rr*1.4,X-rr,Y-rr*2.6,X,Y-rr*2.6); c.bezierCurveTo(X+rr,Y-rr*2.6,X+rr*1.1,Y-rr*1.4,X,Y); c.fill(); c.stroke();
   });
@@ -139,7 +141,7 @@ function openMap(btn){
   const zid=btn.dataset.map, m=MAPS[zid], x=+btn.dataset.x, y=+btn.dataset.y, pts=mapPts(btn);
   const dlg=$("#mapDlg");
   dlg.querySelector("h3").textContent = m.de + (m.en!==m.de ? ` (${m.en})` : "");
-  dlg.querySelector(".mapinfo").textContent = pts.length ? `${pts.length+1} Fundstellen – rot: bester Fundort, orange: weitere` : `Markierung bei ${x}, ${y}`;
+  dlg.querySelector(".mapinfo").textContent = pts.length > 25 ? `${pts.length+1} Fundstellen` : pts.length ? `${pts.length+1} Fundstellen – rot: bester Fundort, orange: weitere` : `Markierung bei ${x}, ${y}`;
   const cv=dlg.querySelector("canvas"); paintMap(cv, zid, x, y, true, pts);
   dlg.hidden=false; dlg.querySelector(".mapclose").focus();
 }
@@ -162,9 +164,12 @@ function renderFilters(){
     $("#onlyFo").onchange = e => { state.onlyFo = e.target.checked; renderList(); };
   } else if(state.tab==="mats"){
     const cats = [...new Set(MATS.map(m=>m.cat))];
-    f.innerHTML = `<div class="filter-row"><select id="matCat" aria-label="Kategorie"><option value="all">Alle Kategorien</option>
-      ${cats.map(c=>`<option ${state.matCat===c?"selected":""}>${esc(c)}</option>`).join("")}</select></div>`;
-    $("#matCat").onchange = e => { state.matCat = e.target.value; renderList(); };
+    f.innerHTML = `<div class="filter-row"><select id="matMode" aria-label="Ansicht">
+      ${MAT_MODES.map(([k,t])=>`<option value="${k}" ${state.matMode===k?"selected":""}>${t}</option>`).join("")}</select>
+      ${state.matMode==="drops"?`<select id="matCat" aria-label="Kategorie"><option value="all">Alle Kategorien</option>
+      ${cats.map(c=>`<option ${state.matCat===c?"selected":""}>${esc(c)}</option>`).join("")}</select>`:""}</div>`;
+    $("#matMode").onchange = e => { state.matMode = e.target.value; renderFilters(); renderList(); };
+    const mc = $("#matCat"); if(mc) mc.onchange = e => { state.matCat = e.target.value; renderList(); };
   } else if(state.tab==="dungeons"){
     f.innerHTML = `<div class="filter-row"><label><input type="checkbox" id="onlyFo" ${state.onlyFo?"checked":""}> ✦ Nur mit Forever-Neuheiten</label></div>`;
     $("#onlyFo").onchange = e => { state.onlyFo = e.target.checked; renderList(); };
@@ -221,7 +226,9 @@ function renderList(){
     if(its.length>shown.length) h += `<p class="hidden-note" style="color:#b59d77">${its.length-shown.length} weitere – Suche oder Filter eingrenzen.</p>`;
     if(!its.length) h = `<p class="hidden-note" style="color:#b59d77">Keine Gegenstände gefunden.</p>`;
   }
-  if(state.tab==="mats"){
+  if(state.tab==="mats" && state.matMode!=="drops"){
+    h = gatherList();
+  } else if(state.tab==="mats"){
     const ms = MATS.filter(m=>(state.matCat==="all"||m.cat===state.matCat) && match(m.n, m.de, m.cat,
       ...m.zones.map(z=>z.z+" "+z.npcs.map(n=>n[0]+" "+n[1]).join(" ")), ...(m.via||[]).map(v=>v.n+" "+v.de)));
     let cat = "";
@@ -370,12 +377,106 @@ function renderMaterial(m){
   $("#detail").innerHTML = `<div class="d-head"><div class="matico q-${m.q}" data-ik="mat|${m.id}">${itemIcon(m,"large")}</div>
     <div style="flex:1;min-width:200px"><h2>${esc(m.de)}</h2><div class="sub">${esc(m.n)} · ${esc(m.cat)}</div>
     <div class="chips"><span class="chip">${m.total} Monster</span>${m.obj?`<span class="chip">${m.obj} Fundobjekte (z. B. Erzadern, Kräuter, Truhen)</span>`:""}${m.lvl?`<span class="chip">Gegenstandsstufe ${m.lvl}</span>`:""}</div></div></div>
+    ${(()=>{ const ns = G.NODES.filter(n=>n.items.some(i=>i.id===m.id)); return ns.length?`<div class="box"><h4>${ns[0].kind==="mining"?"⛏ Abbau":"🌿 Sammeln"}</h4>${ns.map(n=>`<button class="link" data-node="${n.id}">${esc(n.de)}</button> (${pct(n.items.find(i=>i.id===m.id).c)}, ${n.total} Vorkommen)`).join(" · ")}</div>`:""; })()}
     ${m.via && !hasChance ? via + direct : direct + via}`;
   paintAllMaps($("#detail"));
 }
 
+/* ===================== Sammeln & Angeln (tools/build_gathering.py) ===================== */
+const G = typeof GATHER!=="undefined" ? GATHER : {FISH_ZONES:[], FISHES:[], POOLS:[], NODES:[]};
+const MAT_MODES = [["drops","⚔ Monster-Drops"],["mining","⛏ Bergbau: Erzadern"],["herb","🌿 Kräuterkunde"],
+  ["fishzone","🎣 Angeln nach Gebiet"],["fish","🐟 Angeln nach Fisch"],["pool","🎣 Fischschwärme"]];
+function regItem(i, src){ const k = "g|"+i.id+"|"+src; ITEMS[k] = {...i, src}; return {...i, _k:k}; }
+const pct = c => c==null ? "–" : (c<1 ? String(c).replace(".",",") : String(Math.round(c*10)/10).replace(".",","))+" %";
+function gatherList(){
+  const m = state.matMode; let h = "";
+  const row = (attr, id, icon, title, sub, on) => `<button class="entry ${on?"on":""}" ${attr}="${esc(id)}">
+    <div class="ico icimg" style="border-color:#a07a2a">${icon}</div><div class="t"><b>${esc(title)}</b><span>${sub}</span></div></button>`;
+  if(m==="mining"||m==="herb"){
+    G.NODES.filter(n=>n.kind===m && match(n.n,n.de,...n.items.map(i=>i.n+" "+i.de),...n.zones.map(z=>z.z))).forEach(n=>{
+      h += row("data-node", n.id, itemIcon(n.items[0]||{s:"Material"}), n.de, `${n.skill!=null?"Fertigkeit "+n.skill+" · ":""}${n.total} Vorkommen`, state.sel==="node:"+n.id);
+    });
+  }
+  if(m==="fishzone"){
+    let last = null;
+    G.FISH_ZONES.filter(z=>match(z.de,z.en,...z.fish.map(f=>f.n+" "+f.de),...z.subs.map(s=>s.de))).forEach(z=>{
+      const band = z.skill==null ? "Ohne Angabe" : z.skill<=1 ? "Ab Fertigkeit 1" : z.skill<=75 ? "Ab Fertigkeit 55–75" : z.skill<=150 ? "Ab Fertigkeit 130–150" : "Ab Fertigkeit 205+";
+      if(band!==last){ last=band; h += `<div class="list-head">${band}</div>`; }
+      h += row("data-fz", z.id, `<span class="fb">🎣</span>`, z.de, `${z.skill!=null?`ab ${z.skill}, sicher ab ${z.sure}`:"Fertigkeit unbekannt"}${z.subs.length?` · ${z.subs.length} Teilgebiete`:""}`, state.sel==="fz:"+z.id);
+    });
+  }
+  if(m==="fish"){
+    G.FISHES.filter(f=>match(f.n,f.de,...f.zones.map(z=>z.z))).forEach(f=>{
+      const best = f.zones[0];
+      h += row("data-fish", f.id, itemIcon(f), f.de, best?`am besten: ${esc(best.z)} (${pct(best.c)})`:"", state.sel==="fish:"+f.id);
+    });
+  }
+  if(m==="pool"){
+    G.POOLS.filter(p=>match(p.n,p.de,...p.items.map(i=>i.n+" "+i.de),...p.zones.map(z=>z.z))).forEach(p=>{
+      h += row("data-pool", p.id, itemIcon(p.items[0]||{s:"Material"}), p.de, `${p.total} Stellen · ${p.zones.length} Gebiete`, state.sel==="pool:"+p.id);
+    });
+  }
+  return h || `<p class="hidden-note" style="color:#b59d77">Nichts gefunden.</p>`;
+}
+function lootGrid(items, src){
+  return `<div class="loot">${items.map(i=>itemHTML({...regItem(i, src), s: (i.c!=null?pct(i.c)+" · ":"")+(i.s||"")})).join("")}</div>`;
+}
+function spotCard(z, what){
+  const first = z.pts[0];
+  return `<div class="quest zcard"><h3>${esc(z.z)} <span class="chip">${z.n} ${what}</span></h3>
+    <div class="mapwrap"><div class="muted" style="font-size:15px">${z.n>z.pts.length?`Auf der Karte: die ersten ${z.pts.length} von ${z.n} Stellen.`:"Alle Stellen sind auf der Karte markiert."}
+    Ein Klick auf die Karte vergrößert sie.</div>${first?miniMap(first, z.z, z.zid, z.pts):""}</div></div>`;
+}
+function head(icon, title, sub, chips){
+  return `<div class="d-head"><div class="matico">${icon}</div><div style="flex:1;min-width:200px"><h2>${esc(title)}</h2>
+    <div class="sub">${sub}</div><div class="chips">${chips.map(c=>`<span class="chip">${c}</span>`).join("")}</div></div></div>`;
+}
+function renderNode(n){
+  $("#detailTitle").textContent = n.de;
+  $("#detail").innerHTML = head(itemIcon(n.items[0]||{s:"Material"},"large"), n.de, `${esc(n.n)} · ${n.kind==="mining"?"Bergbau":"Kräuterkunde"}`,
+      [n.skill!=null?`Fertigkeit ${n.skill}`:"", `${n.total} Vorkommen`, `${n.zones.length} Gebiete`].filter(Boolean))
+    + `<h3 class="sec-title">Ausbeute</h3>${lootGrid(n.items, n.de)}
+    ${n.skill!=null?`<p class="hidden-note">Die nötige Fertigkeit ist der bekannte Classic-Wert; sie steht in keiner der verwendeten Datenbanken. Ausbeute und Chancen stammen aus der CMaNGOS-Classic-Datenbank.</p>`:""}
+    <h3 class="sec-title">Fundorte</h3>${n.zones.map(z=>spotCard(z, n.kind==="mining"?"Adern":"Pflanzen")).join("")}`;
+  paintAllMaps($("#detail"));
+}
+function renderPool(p){
+  $("#detailTitle").textContent = p.de;
+  $("#detail").innerHTML = head(itemIcon(p.items[0]||{s:"Material"},"large"), p.de, `${esc(p.n)} · Fischschwarm`, [`${p.total} Stellen`, `${p.zones.length} Gebiete`])
+    + `<p class="muted">In einem Schwarm angeln: Man bekommt garantiert Beute aus dieser Tabelle, nach einigen Würfen verschwindet der Schwarm.</p>
+    <h3 class="sec-title">Beute</h3>${lootGrid(p.items, p.de)}
+    <h3 class="sec-title">Fundorte</h3>${p.zones.map(z=>spotCard(z,"Stellen")).join("")}`;
+  paintAllMaps($("#detail"));
+}
+function fishTable(list, src){
+  return `<table class="mtab"><thead><tr><th>Fang</th><th>Chance</th></tr></thead><tbody>${list.map(f=>{ const i=regItem(f, src);
+    return `<tr><td><span class="fishname q-${f.q}" data-ik="${esc(i._k)}">${esc(f.de)}</span>${f.de!==f.n?`<span class="en">${esc(f.n)}</span>`:""}</td><td>${pct(f.c)}</td></tr>`; }).join("")}</tbody></table>`;
+}
+function renderFishZone(z){
+  $("#detailTitle").textContent = z.de;
+  $("#detail").innerHTML = head(`<span class="fb">🎣</span>`, z.de, `${esc(z.en)} · Angeln`,
+      [z.skill!=null?`Angeln ab ${z.skill}`:"Fertigkeit unbekannt", z.sure!=null?`kein Entkommen ab ${z.sure}`:""].filter(Boolean))
+    + `<p class="hidden-note">„Angeln ab“: Mindestfertigkeit, damit überhaupt etwas anbeißt. Ab „kein Entkommen“ entwischt kein Fisch mehr. Chancen gelten für offenes Wasser (CMaNGOS-Classic-Datenbank).</p>
+    ${z.fish.length?`<h3 class="sec-title">Offenes Wasser</h3>${fishTable(z.fish, z.de)}`:""}
+    ${z.subs.map(s=>`<h3 class="sec-title">${esc(s.de)}${s.skill!=null&&s.skill!==z.skill?` · ab ${s.skill}`:""}</h3>${fishTable(s.fish, s.de)}`).join("")}
+    ${(()=>{ const ps = G.POOLS.filter(p=>p.zones.some(x=>x.zid===z.id)); return ps.length?`<h3 class="sec-title">Fischschwärme in diesem Gebiet</h3><p>${ps.map(p=>`<button class="link" data-pool="${p.id}">${esc(p.de)}</button> (${p.zones.find(x=>x.zid===z.id).n})`).join(" · ")}</p>`:""; })()}`;
+}
+function renderFish(f){
+  $("#detailTitle").textContent = f.de;
+  const i = regItem(f, "Angeln");
+  $("#detail").innerHTML = head(`<span data-ik="${esc(i._k)}" style="display:contents">${itemIcon(f,"large")}</span>`, f.de, `${esc(f.n)} · Angeln`, [`${f.zones.length} Gewässer`])
+    + `<h3 class="sec-title">Wo man ihn fängt</h3><table class="mtab"><thead><tr><th>Gebiet</th><th>Chance</th><th>Angeln ab</th></tr></thead><tbody>
+    ${f.zones.map(z=>`<tr><td><button class="link" data-fz="${z.zid}">${esc(z.z)}</button></td><td>${pct(z.c)}</td><td>${z.skill??"?"}</td></tr>`).join("")}</tbody></table>
+    ${(()=>{ const ps = G.POOLS.filter(p=>p.items.some(x=>x.id===f.id)); return ps.length?`<h3 class="sec-title">Auch aus Fischschwärmen</h3><p>${ps.map(p=>`<button class="link" data-pool="${p.id}">${esc(p.de)}</button> (${pct(p.items.find(x=>x.id===f.id).c)})`).join(" · ")}</p>`:""; })()}`;
+}
+
 function renderDetail(){
   if(!state.sel) return renderWelcome();
+  const [kind, id] = state.sel.split(/:(.*)/);
+  if(kind==="node"){ const n=G.NODES.find(x=>x.id===id); if(n) return renderNode(n); }
+  if(kind==="pool"){ const p=G.POOLS.find(x=>x.id===id); if(p) return renderPool(p); }
+  if(kind==="fz"){ const z=G.FISH_ZONES.find(x=>String(x.id)===id); if(z) return renderFishZone(z); }
+  if(kind==="fish"){ const f=G.FISHES.find(x=>String(x.id)===id); if(f) return renderFish(f); }
   if(state.sel.startsWith("mon:")) return renderMonster(MONSTERS[+state.sel.slice(4)]);
   if(state.sel.startsWith("mat:")){ const m = MATS.find(x=>x.id===+state.sel.slice(4)); if(m) return renderMaterial(m); }
   const d = DUNGEONS.find(x=>x.id===state.sel); if(d) renderDungeon(d); else renderWelcome();
@@ -408,6 +509,15 @@ document.addEventListener("click", e=>{
   const card = e.target.closest(".item");
   if(card){ showTip(card); return; }
   hideTip();
+  const gx = e.target.closest("[data-node],[data-pool],[data-fz],[data-fish]");
+  if(gx){
+    const [k, mode] = gx.dataset.node!==undefined ? ["node:"+gx.dataset.node, (G.NODES.find(n=>n.id===gx.dataset.node)||{}).kind]
+      : gx.dataset.pool!==undefined ? ["pool:"+gx.dataset.pool, "pool"] : gx.dataset.fz!==undefined ? ["fz:"+gx.dataset.fz, "fishzone"] : ["fish:"+gx.dataset.fish, "fish"];
+    state.sel = k;
+    if(state.tab!=="mats" || state.matMode!==mode){ state.tab = "mats"; state.matMode = mode; render(); } else { renderList(); renderDetail(); }
+    if(window.innerWidth<=860) $(".detail").scrollIntoView({behavior:"smooth",block:"start"}); else $("#detail").scrollTop = 0;
+    return;
+  }
   const en = e.target.closest("[data-d],[data-m],[data-mat]");
   if(!en) return;
   if(en.dataset.mat!==undefined){ state.sel = "mat:"+en.dataset.mat; }

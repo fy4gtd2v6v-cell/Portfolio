@@ -25,6 +25,10 @@ python3 build_maps.py $W             # -> db/maps.json (eigene Zonenkarten)
 python3 build_forever_delta.py questiedb-src db/forever_delta.json  # Forever-Ergänzungsdaten
 python3 build_forever_new.py $W      # -> db/forever_new.json (neue Gebiete und Dungeons)
 python3 build_materials.py $W        # -> db/materials.json (Materialien, Fundorte, Dropchancen)
+# Sammeln und Angeln: CMaNGOS-Classic-Dump (github.com/cmangos/classic-db, Full_DB/*.sql.gz) und DBC-Gebietstabelle
+#   git -C questie-src show "HEAD:ExternalScripts(DONOTINCLUDEINRELEASE)/DBC - WoW.tools/areatable_classic.csv" > db/areatable_classic.csv
+python3 extract_cmangos.py <ClassicDB.sql.gz> db/cmangos_fishing.json
+python3 build_gathering.py $W        # -> db/gathering.json (Erzadern, Kräuter, Angeln, Fischschwärme)
 python3 inject.py $W                 # -> index.html
 ```
 
